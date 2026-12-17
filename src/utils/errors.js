@@ -26,8 +26,9 @@ export const errorHandler = (err, req, res, next) => {
   }
 
   if (err.name === "ZodError") {
+    const issues = err.issues || err.errors || [];
     const details = Object.fromEntries(
-      err.errors.map((e) => [e.path.join(".") || "body", e.message]),
+      issues.map((e) => [e.path.join(".") || "body", e.message]),
     );
     return res.status(400).json({ error: "Validation failed", details });
   }

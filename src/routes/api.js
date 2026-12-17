@@ -8,7 +8,7 @@ import * as publicController from "../sessions/publicController.js";
 import * as sttController from "../sessions/sttController.js";
 import { requireSession, requirePin } from "../middleware/session.js";
 import { apiLimiter, sessionLimiter, loginLimiter, exportLimiter, destructiveLimiter, sttLimiter } from "../middleware/ratelimit.js";
-import { validate, entryCreateSchema, entryUpdateSchema, sessionRegisterSchema, sessionLoginSchema, sessionPinSchema, sessionUsernameSchema, sessionNameSchema, categoryCreateSchema, categoryUpdateSchema, favoriteSchema, pinSchema } from "../validators/schemas.js";
+import { validate, entryCreateSchema, entryUpdateSchema, sessionRegisterSchema, sessionLoginSchema, sessionPinSchema, sessionUsernameSchema, sessionNameSchema, categoryCreateSchema, categoryUpdateSchema, favoriteSchema, pinSchema, sttTranscribeSchema } from "../validators/schemas.js";
 import { asyncHandler } from "../utils/errors.js";
 
 const router = Router();
@@ -70,6 +70,6 @@ router.post("/backup/reset", requireSession, destructiveLimiter, validate(sessio
 router.get("/statistics", requireSession, asyncHandler(statisticsController.statisticsHandler));
 
 // Speech-to-Text Universal Audio Transcription
-router.post("/stt/transcribe", requireSession, sttLimiter, asyncHandler(sttController.transcribeAudioHandler));
+router.post("/stt/transcribe", requireSession, sttLimiter, validate(sttTranscribeSchema), asyncHandler(sttController.transcribeAudioHandler));
 
 export default router;

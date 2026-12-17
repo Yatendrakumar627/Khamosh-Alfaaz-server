@@ -113,6 +113,21 @@ export const listQuerySchema = z.object({
   calendar: z.string().optional(),
 });
 
+export const publicListQuerySchema = z.object({
+  page: z.coerce.number().min(1).default(1),
+  limit: z.coerce.number().min(1).max(100).default(50),
+  sort: z.string().default("newest"),
+  type: z.string().optional(),
+  search: z.string().max(200).optional(),
+  tags: z.string().max(200).optional(),
+});
+
+export const sttTranscribeSchema = z.object({
+  audioBase64: z.string().min(1, "audioBase64 string is required"),
+  mimeType: z.string().trim().max(100).default("audio/webm"),
+  language: z.string().trim().max(20).default("en-US"),
+});
+
 export const exportSelectionSchema = z.object({
   entryIds: z.preprocess(
     (val) => {
@@ -141,8 +156,8 @@ export const backupRestoreSchema = z.object({
   data: backupDataSchema.optional(),
   version: z.string().optional(),
   visitor: backupDataSchema.shape.visitor.optional(),
-  entries: backupDataSchema.shape.entries.optional(),
-  categories: backupDataSchema.shape.categories.optional(),
+  entries: z.array(backupEntrySchema).max(10000).optional(),
+  categories: z.array(z.object({ name: z.string().trim().min(1).max(60) })).max(200).optional(),
 }).refine((value) => value.data || value.entries, "Backup payload is required");
 
 export const validate = (schema) => (req, res, next) => {
@@ -156,8 +171,9 @@ export const validate = (schema) => (req, res, next) => {
     next();
   } catch (err) {
     if (err instanceof z.ZodError) {
+      const issues = err.issues || err.errors || [];
       const details = Object.fromEntries(
-        err.errors.map((e) => [e.path.join(".") || "body", e.message]),
+        issues.map((e) => [e.path.join(".") || "body", e.message]),
       );
       return res.status(400).json({ error: "Validation failed", details });
     }

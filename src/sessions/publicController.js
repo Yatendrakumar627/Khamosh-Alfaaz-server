@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import * as publicService from "../services/publicService.js";
-import { listQuerySchema } from "../validators/schemas.js";
+import { publicListQuerySchema } from "../validators/schemas.js";
 import { AppError } from "../utils/errors.js";
 
 function validateObjectId(id) {
@@ -12,7 +12,7 @@ function validateObjectId(id) {
 
 export async function listPublicEntriesHandler(req, res, next) {
   try {
-    const query = listQuerySchema.parse(req.query);
+    const query = publicListQuerySchema.parse(req.query);
     const result = await publicService.listPublicEntries(query);
     res.json({ ok: true, ...result });
   } catch (err) {

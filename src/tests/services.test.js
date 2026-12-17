@@ -75,6 +75,27 @@ describe("Backend Services Unit & Integration Tests", () => {
       const updated = await sessionService.updateName(testVisitor._id, "Updated Test Name");
       assert.equal(updated.name, "Updated Test Name");
     });
+
+    test("getStatistics computes full analytics in single facet aggregation", async () => {
+      const e = await entryService.createEntry(testVisitor._id, {
+        title: "Stats Check",
+        content: "One two three four five six",
+        type: "thought",
+        tags: ["clarity", "mindfulness"],
+        visibility: "private",
+        entryDate: new Date(),
+      });
+      const stats = await sessionService.getStatistics(testVisitor._id, { tzOffsetMinutes: -330 });
+      assert.ok(stats.totalEntries >= 1);
+      assert.ok(stats.totalWords >= 6);
+      assert.ok(stats.avgWords >= 1);
+      assert.ok(Array.isArray(stats.byMonth));
+      assert.ok(Array.isArray(stats.topTags));
+      assert.ok(stats.longestEntry && stats.longestEntry.wordCount >= 6);
+      assert.ok(stats.timeOfDay && typeof stats.timeOfDay.morning === "number");
+      assert.ok(stats.dayOfWeek && typeof stats.dayOfWeek.Mon === "number");
+      await entryService.deleteEntry(testVisitor._id, e._id);
+    });
   });
 
   describe("categoryService", () => {

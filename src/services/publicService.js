@@ -35,10 +35,6 @@ function sanitizeSearchText(text) {
 }
 
 export async function listPublicEntries(query = {}) {
-  const cacheKey = `public:entries:${JSON.stringify(query)}`;
-  const cached = cache.get(cacheKey);
-  if (cached) return cached;
-
   const {
     page = 1,
     limit = 20,
@@ -47,6 +43,12 @@ export async function listPublicEntries(query = {}) {
     tags,
     search,
   } = query;
+
+  const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
+  const safePage = Math.max(Number(page) || 1, 1);
+  const cacheKey = `public:entries:${safePage}:${safeLimit}:${sort}:${type || ""}:${tags || ""}:${search || ""}`;
+  const cached = cache.get(cacheKey);
+  if (cached) return cached;
 
   const filter = { visibility: "public" };
   if (type) filter.type = type;
@@ -71,8 +73,8 @@ export async function listPublicEntries(query = {}) {
     Entry.countDocuments(mongoQuery.getFilter()),
     mongoQuery
       .sort(sortKey)
-      .skip((page - 1) * limit)
-      .limit(limit)
+      .skip((safePage - 1) * safeLimit)
+      .limit(safeLimit)
       .select(publicProjection)
       .lean(),
   ]);
@@ -80,11 +82,11 @@ export async function listPublicEntries(query = {}) {
   const result = {
     entries,
     pagination: {
-      page: Number(page),
-      limit: Number(limit),
+      page: safePage,
+      limit: safeLimit,
       total,
-      pages: Math.ceil(total / limit) || 1,
-      totalPages: Math.ceil(total / limit) || 1,
+      pages: Math.ceil(total / safeLimit) || 1,
+      totalPages: Math.ceil(total / safeLimit) || 1,
     },
   };
 

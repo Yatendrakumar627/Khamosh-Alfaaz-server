@@ -4,7 +4,9 @@ import {
   generateSessionId,
   generateVisitorToken,
   hashPin,
+  hashPinAsync,
   verifyPin,
+  verifyPinAsync,
   hashToken,
   sanitizeString,
   sanitizeTags,
@@ -55,6 +57,14 @@ describe("Crypto & Sanitization Unit Tests", () => {
       assert.equal(verifyPin("1234", "invalid-format"), false);
       assert.equal(verifyPin("1234", "bcrypt$salt$hash"), false);
       assert.equal(verifyPin("1234", "scrypt$invalidhex$invalidhex"), false);
+    });
+
+    test("hashPinAsync and verifyPinAsync verify PINs without blocking the event loop", async () => {
+      const hashed = await hashPinAsync("4321");
+      assert.ok(hashed.startsWith("scrypt$"));
+      assert.equal(await verifyPinAsync("4321", hashed), true);
+      assert.equal(await verifyPinAsync("0000", hashed), false);
+      assert.equal(await verifyPinAsync(null, hashed), false);
     });
   });
 

@@ -1,6 +1,6 @@
 import Visitor from "../models/Visitor.js";
 import Session from "../models/Session.js";
-import { generateSessionId, hashToken, verifyPin } from "../utils/crypto.js";
+import { generateSessionId, hashToken, verifyPinAsync } from "../utils/crypto.js";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/errors.js";
 
@@ -110,8 +110,8 @@ export async function requireSession(req, res, next) {
 }
 
 export async function requirePin(req, res, next) {
-  const pin = req.validated?.pin ?? req.body?.pin ?? req.headers?.["x-pin"] ?? req.query?.pin;
-  if (!req.visitor?.pinHash || !verifyPin(pin, req.visitor.pinHash)) {
+  const pin = req.validated?.pin ?? req.body?.pin ?? req.headers?.["x-pin"];
+  if (!req.visitor?.pinHash || !(await verifyPinAsync(pin, req.visitor.pinHash))) {
     return next(new AppError("PIN is incorrect", 401));
   }
   next();

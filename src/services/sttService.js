@@ -80,6 +80,7 @@ async function transcribeWithGroq({ buffer, mimeType, language, apiKey }) {
       Authorization: `Bearer ${apiKey}`,
     },
     body: formData,
+    signal: AbortSignal.timeout(25000),
   });
 
   if (!res.ok) {
@@ -110,6 +111,7 @@ async function transcribeWithOpenAI({ buffer, mimeType, language, apiKey }) {
       Authorization: `Bearer ${apiKey}`,
     },
     body: formData,
+    signal: AbortSignal.timeout(25000),
   });
 
   if (!res.ok) {
@@ -165,6 +167,7 @@ async function transcribeWithGemini({ buffer, mimeType, language, apiKey }) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(25000),
     }
   );
 

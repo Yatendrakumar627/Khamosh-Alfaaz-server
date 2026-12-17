@@ -206,7 +206,7 @@ export async function updateEntry(visitorId, id, data) {
   const entry = await Entry.findOneAndUpdate(
     { _id: id, visitorId },
     { $set: data },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   ).lean();
   if (!entry) throw new AppError("Entry not found", 404);
   invalidatePublicCache();
@@ -224,7 +224,7 @@ export async function toggleFavorite(visitorId, id, value) {
   const entry = await Entry.findOneAndUpdate(
     { _id: id, visitorId },
     { $set: { isFavorite: value } },
-    { new: true },
+    { returnDocument: "after" },
   ).lean();
   if (!entry) throw new AppError("Entry not found", 404);
   return entry;
@@ -234,7 +234,7 @@ export async function togglePinned(visitorId, id, value) {
   const entry = await Entry.findOneAndUpdate(
     { _id: id, visitorId },
     { $set: { isPinned: value } },
-    { new: true },
+    { returnDocument: "after" },
   ).lean();
   if (!entry) throw new AppError("Entry not found", 404);
   return entry;

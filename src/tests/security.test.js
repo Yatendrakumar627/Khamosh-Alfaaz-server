@@ -457,5 +457,36 @@ describe("Comprehensive Security Audits & Defensive Testing", () => {
       assert.equal(res.status, 400);
       assert.match(res.body.error, /Maximum limit of 50 categories reached/i);
     });
+
+    test("SEC-08: requirePin rejects PIN supplied via URL query string", async () => {
+      const res = await request(app)
+        .post("/api/backup/restore?pin=1111")
+        .set("Authorization", `Bearer ${sessionTokenA}`)
+        .set("Origin", "http://localhost:5173")
+        .send({ entries: [] });
+
+      assert.equal(res.status, 401);
+      assert.equal(res.body.error, "PIN is incorrect");
+    });
+
+    test("SEC-09: /api/stt/transcribe rejects non-string metadata with 400 instead of 500", async () => {
+      const res = await request(app)
+        .post("/api/stt/transcribe")
+        .set("Authorization", `Bearer ${sessionTokenA}`)
+        .set("Origin", "http://localhost:5173")
+        .send({ audioBase64: "dGVzdA==", mimeType: { bad: true }, language: 123 });
+
+      assert.equal(res.status, 400);
+      assert.equal(res.body.error, "Validation failed");
+    });
+
+    test("PERF-01: Public entries list enforces max limit of 100", async () => {
+      const res = await request(app)
+        .get("/api/public/entries?limit=500")
+        .set("Origin", "http://localhost:5173");
+
+      assert.equal(res.status, 400);
+      assert.equal(res.body.error, "Validation failed");
+    });
   });
 });

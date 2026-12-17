@@ -41,7 +41,7 @@ export async function updateCategory(visitorId, id, name) {
     const cat = await Category.findOneAndUpdate(
       { _id: id, visitorId },
       { $set: { name: safeName } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean();
     if (!cat) throw new AppError("Category not found", 404);
     return cat;

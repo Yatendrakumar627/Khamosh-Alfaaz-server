@@ -23,12 +23,17 @@ class ServerCache {
       this.cache.delete(key);
       return null;
     }
+    // Refresh recency for true LRU eviction
+    this.cache.delete(key);
+    this.cache.set(key, item);
     return item.value;
   }
 
   set(key, value, ttlSeconds) {
-    if (!this.cache.has(key) && this.cache.size >= this.maxEntries) {
-      // FIFO eviction of the oldest inserted key to enforce strict memory bounds
+    if (this.cache.has(key)) {
+      this.cache.delete(key);
+    } else if (this.cache.size >= this.maxEntries) {
+      // Evict least-recently-used key to enforce strict memory bounds
       const oldestKey = this.cache.keys().next().value;
       if (oldestKey) {
         this.cache.delete(oldestKey);
