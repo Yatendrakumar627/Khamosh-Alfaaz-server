@@ -70,7 +70,15 @@ async function transcribeWithGroq({ buffer, mimeType, language, apiKey }) {
   formData.append('file', blob, `audio.${extension}`);
   formData.append('model', 'whisper-large-v3-turbo');
   formData.append('response_format', 'json');
-  if (language) {
+  const isHinglish = language === 'hi-Latn';
+  if (isHinglish) {
+    // Omitting rigid ISO language + seeding a Roman Hinglish prompt steers Whisper
+    // to output natural Roman Hindi mixed with English instead of Devanagari.
+    formData.append(
+      'prompt',
+      'Kal raat mujhe neend nahi aayi, subah late utha. Uske baad call aur message dekha, mood thoda heavy tha lekin kaam mein dhyaan lagaya.',
+    );
+  } else if (language) {
     formData.append('language', language.split('-')[0]);
   }
 
@@ -101,7 +109,15 @@ async function transcribeWithOpenAI({ buffer, mimeType, language, apiKey }) {
   const blob = new Blob([buffer], { type: mimeType });
   formData.append('file', blob, `audio.${extension}`);
   formData.append('model', 'whisper-1');
-  if (language) {
+  const isHinglish = language === 'hi-Latn';
+  if (isHinglish) {
+    // Omitting rigid ISO language + seeding a Roman Hinglish prompt steers Whisper
+    // to output natural Roman Hindi mixed with English instead of Devanagari.
+    formData.append(
+      'prompt',
+      'Kal raat mujhe neend nahi aayi, subah late utha. Uske baad call aur message dekha, mood thoda heavy tha lekin kaam mein dhyaan lagaya.',
+    );
+  } else if (language) {
     formData.append('language', language.split('-')[0]);
   }
 
@@ -128,7 +144,10 @@ async function transcribeWithOpenAI({ buffer, mimeType, language, apiKey }) {
  */
 async function transcribeWithGemini({ buffer, mimeType, language, apiKey }) {
   const base64Audio = buffer.toString('base64');
-  const langName = language.startsWith('hi')
+  const isHinglish = language === 'hi-Latn';
+  const langName = isHinglish
+    ? 'Hinglish (Roman Hindi mixed with English)'
+    : language.startsWith('hi')
     ? 'Hindi'
     : language.startsWith('ur')
     ? 'Urdu'
@@ -138,12 +157,16 @@ async function transcribeWithGemini({ buffer, mimeType, language, apiKey }) {
     ? 'Spanish'
     : 'English';
 
+  const instruction = isHinglish
+    ? 'Transcribe this personal diary audio clip in natural Hinglish (Roman script / Latin alphabet, NOT Devanagari or Urdu script). Keep common English words (like call, message, late, mood, office, exam, time, anxiety, work) in English. Preserve the speaker\'s conversational tone, use natural comma pauses and clean sentence breaks, and insert a blank line paragraph break when the speaker shifts to a new time of day (e.g., "Aaj subah", "Uske baad", "Sham ko"). Return ONLY the raw transcribed text with no explanations or timestamps.'
+    : `Please transcribe this audio clip accurately into text in the original spoken language (${langName}). Return ONLY the raw transcribed sentence or paragraph. Do not add explanations, quotes, or timestamps.`;
+
   const body = {
     contents: [
       {
         parts: [
           {
-            text: `Please transcribe this audio clip accurately into text in the original spoken language (${langName}). Return ONLY the raw transcribed sentence or paragraph. Do not add explanations, quotes, or timestamps.`,
+            text: instruction,
           },
           {
             inline_data: {

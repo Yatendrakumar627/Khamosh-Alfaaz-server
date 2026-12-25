@@ -23,6 +23,11 @@ const visitorSchema = new mongoose.Schema(
       type: String,
       select: false,
     },
+    writingProfile: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+      select: false,
+    },
     lastActiveAt: {
       type: Date,
       default: Date.now,

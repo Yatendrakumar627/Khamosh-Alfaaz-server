@@ -109,3 +109,31 @@ export async function deleteSessionHandler(req, res, next) {
     next(err);
   }
 }
+
+export async function getWritingProfileHandler(req, res, next) {
+  try {
+    const profile = await sessionService.getWritingProfile(req.visitor._id);
+    res.json({ ok: true, profile });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateWritingProfileHandler(req, res, next) {
+  try {
+    const payload = req.validated || req.body || {};
+    const profile = await sessionService.updateWritingProfile(req.visitor._id, payload);
+    res.json({ ok: true, profile });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteWritingProfileHandler(req, res, next) {
+  try {
+    const profile = await sessionService.resetWritingProfile(req.visitor._id);
+    res.json({ ok: true, reset: true, profile });
+  } catch (err) {
+    next(err);
+  }
+}

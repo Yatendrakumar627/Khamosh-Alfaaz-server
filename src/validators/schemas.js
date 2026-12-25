@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { ALLOWED_MOODS, ALLOWED_LANGS } from "../utils/writingProfile.js";
 
 const entryTypes = ["diary", "thought", "quote", "idea", "note", "personal", "gratitude", "other"];
+const moodSchema = z.enum(ALLOWED_MOODS).nullable().optional();
 
 const visibilityEnum = z.enum(["private", "public"]).default("private");
 
@@ -34,6 +36,7 @@ const backupEntrySchema = z.object({
   isFavorite: z.boolean().optional().default(false),
   isPinned: z.boolean().optional().default(false),
   visibility: visibilityEnum,
+  mood: moodSchema,
 });
 
 const backupDataSchema = z.object({
@@ -74,6 +77,7 @@ export const entryCreateSchema = z.object({
   tags: z.array(z.string().trim().max(50)).max(20).default([]),
   entryDate: z.coerce.date().optional(),
   visibility: visibilityEnum,
+  mood: moodSchema,
 });
 
 export const entryUpdateSchema = z.object({
@@ -85,7 +89,34 @@ export const entryUpdateSchema = z.object({
   isFavorite: z.boolean().optional(),
   isPinned: z.boolean().optional(),
   visibility: z.enum(["private", "public"]).optional(),
+  mood: moodSchema,
 }).refine((d) => Object.keys(d).length > 0, "No fields to update");
+
+export const writingProfileSchema = z.object({
+  version: z.number().int().min(1).max(10).optional().default(1),
+  detectedLang: z.enum(ALLOWED_LANGS).optional(),
+  preferredVoiceLang: z.string().trim().max(16).optional(),
+  baseline: z
+    .object({
+      entryCount: z.number().finite().min(0).max(100000).optional(),
+      avgWords: z.number().finite().min(0).max(100000).optional(),
+      fpMean: z.number().finite().min(0).max(1).optional(),
+      fpStd: z.number().finite().min(0).max(1).optional(),
+      negRateMean: z.number().finite().min(0).max(1).optional(),
+      negRateStd: z.number().finite().min(0).max(1).optional(),
+      posRateMean: z.number().finite().min(0).max(1).optional(),
+      peakHour: z.number().finite().min(0).max(23).nullable().optional(),
+    })
+    .optional(),
+  personalThemes: z.array(z.string().trim().max(32)).max(40).optional(),
+  moodCounts: z.record(z.string(), z.number().finite().min(0).max(100000)).optional(),
+  moodWordWeights: z
+    .record(z.string(), z.record(z.string(), z.number().finite().min(0).max(100000)))
+    .optional(),
+  dismissedPromptTypes: z.record(z.string(), z.number().finite().min(0).max(10000)).optional(),
+  voicePreferences: z.record(z.string(), z.number().finite().min(0).max(1000000)).optional(),
+  voiceDisplay: z.record(z.string(), z.string().max(40)).optional(),
+});
 
 export const favoriteSchema = z.object({ isFavorite: z.boolean() });
 export const pinSchema = z.object({ isPinned: z.boolean() });

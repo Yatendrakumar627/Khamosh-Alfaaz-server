@@ -8,7 +8,7 @@ import * as publicController from "../sessions/publicController.js";
 import * as sttController from "../sessions/sttController.js";
 import { requireSession, requirePin } from "../middleware/session.js";
 import { apiLimiter, sessionLimiter, loginLimiter, exportLimiter, destructiveLimiter, sttLimiter } from "../middleware/ratelimit.js";
-import { validate, entryCreateSchema, entryUpdateSchema, sessionRegisterSchema, sessionLoginSchema, sessionPinSchema, sessionUsernameSchema, sessionNameSchema, categoryCreateSchema, categoryUpdateSchema, favoriteSchema, pinSchema, sttTranscribeSchema } from "../validators/schemas.js";
+import { validate, entryCreateSchema, entryUpdateSchema, sessionRegisterSchema, sessionLoginSchema, sessionPinSchema, sessionUsernameSchema, sessionNameSchema, writingProfileSchema, categoryCreateSchema, categoryUpdateSchema, favoriteSchema, pinSchema, sttTranscribeSchema } from "../validators/schemas.js";
 import { asyncHandler } from "../utils/errors.js";
 
 const router = Router();
@@ -26,6 +26,9 @@ router.post("/session/register", sessionLimiter, validate(sessionRegisterSchema)
 router.post("/session/login", loginLimiter, validate(sessionLoginSchema), asyncHandler(sessionController.loginSessionHandler));
 router.get("/session", requireSession, asyncHandler(sessionController.getSessionHandler));
 router.patch("/session/name", requireSession, validate(sessionNameSchema), asyncHandler(sessionController.patchSessionHandler));
+router.get("/session/writing-profile", requireSession, asyncHandler(sessionController.getWritingProfileHandler));
+router.put("/session/writing-profile", requireSession, validate(writingProfileSchema), asyncHandler(sessionController.updateWritingProfileHandler));
+router.delete("/session/writing-profile", requireSession, asyncHandler(sessionController.deleteWritingProfileHandler));
 router.delete("/session", requireSession, asyncHandler(sessionController.deleteSessionHandler));
 
 // Entries

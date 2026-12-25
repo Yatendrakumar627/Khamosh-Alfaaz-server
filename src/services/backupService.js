@@ -3,6 +3,7 @@ import Category from "../models/Category.js";
 import Visitor from "../models/Visitor.js";
 import { AppError } from "../utils/errors.js";
 import { invalidatePublicCache } from "./publicService.js";
+import { ALLOWED_MOODS } from "../utils/writingProfile.js";
 
 export async function exportBackup(visitorId) {
   const [entries, categories, visitor] = await Promise.all([
@@ -25,6 +26,7 @@ export async function exportBackup(visitorId) {
       isFavorite: e.isFavorite,
       isPinned: e.isPinned,
       visibility: e.visibility,
+      mood: e.mood ?? null,
     })),
     categories: categories.map((c) => ({ name: c.name })),
   };
@@ -53,6 +55,7 @@ export async function restoreBackup(visitorId, payload, { wipeFirst = true } = {
       isFavorite: Boolean(e.isFavorite),
       isPinned: Boolean(e.isPinned),
       visibility: ["private", "public"].includes(e.visibility) ? e.visibility : "private",
+      mood: ALLOWED_MOODS.includes(e.mood) ? e.mood : null,
     };
   });
 

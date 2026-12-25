@@ -11,6 +11,7 @@ const publicProjection = {
   visitorId: 0,
   isFavorite: 0,
   isPinned: 0,
+  mood: 0,
   createdAt: 0,
   updatedAt: 0,
   __v: 0,

@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { env } from "../config/env.js";
+import { ALLOWED_MOODS } from "../utils/writingProfile.js";
 
 const entrySchema = new mongoose.Schema(
   {
@@ -43,6 +44,11 @@ const entrySchema = new mongoose.Schema(
       enum: ["private", "public"],
       default: "private",
       index: true,
+    },
+    mood: {
+      type: String,
+      enum: [...ALLOWED_MOODS, null],
+      default: null,
     },
     deletedAt: {
       type: Date,

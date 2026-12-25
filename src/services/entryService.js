@@ -156,6 +156,7 @@ export async function listEntries(visitorId, query) {
       "isFavorite",
       "isPinned",
       "visibility",
+      "mood",
       "createdAt",
       "updatedAt",
     ]);
@@ -265,6 +266,7 @@ export async function createEntry(visitorId, data) {
     tags: Array.isArray(data.tags) ? data.tags : [],
     entryDate: data.entryDate || new Date(),
     visibility: data.visibility || "private",
+    mood: data.mood ?? null,
   });
   if (entry.visibility === "public") {
     invalidatePublicCache();
