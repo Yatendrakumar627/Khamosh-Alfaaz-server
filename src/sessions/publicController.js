@@ -32,7 +32,8 @@ export async function getPublicEntryHandler(req, res, next) {
 
 export async function publicQuotesHandler(req, res, next) {
   try {
-    const limit = req.query.limit ? Number(req.query.limit) : 30;
+    const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : 30;
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 30;
     const result = await publicService.publicQuotes(limit);
     res.json({ ok: true, ...result });
   } catch (err) {

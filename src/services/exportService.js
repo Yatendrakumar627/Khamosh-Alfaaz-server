@@ -1,7 +1,168 @@
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, Footer, PageNumber } from "docx";
 import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { writeFile, rm } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FONTS_DIR = path.resolve(__dirname, "../../assets/fonts");
+
+const FONT_FILES = {
+  regular: path.join(FONTS_DIR, "NotoSans-Regular.ttf"),
+  bold: path.join(FONTS_DIR, "NotoSans-Bold.ttf"),
+  italic: path.join(FONTS_DIR, "NotoSans-Italic.ttf"),
+  devanagari: path.join(FONTS_DIR, "NotoSansDevanagari-Regular.ttf"),
+  arabic: path.join(FONTS_DIR, "NotoSansArabic-Regular.ttf"),
+};
+
+const DEVANAGARI_RE = /[\u0900-\u097F\uA8E0-\uA8FF]/;
+const ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const URDU_SPECIFIC_RE = /[\u0679\u067E\u0686\u0688\u0691\u0698\u06AF\u06BA\u06BE\u06C1\u06C2\u06C3\u06CC\u06D2\u06D3]/;
+
+/**
+ * Registers bundled Noto Unicode TTF fonts on a PDFDocument instance.
+ * Falls back cleanly to built-in Helvetica variants if any file is unavailable.
+ */
+export function registerPdfFonts(doc) {
+  const fonts = {
+    regular: "Helvetica",
+    bold: "Helvetica-Bold",
+    italic: "Helvetica-Oblique",
+    devanagari: "Helvetica",
+    urdu: "Helvetica",
+    arabic: "Helvetica",
+  };
+
+  if (existsSync(FONT_FILES.regular)) {
+    doc.registerFont("NotoSans", FONT_FILES.regular);
+    fonts.regular = "NotoSans";
+  }
+  if (existsSync(FONT_FILES.bold)) {
+    doc.registerFont("NotoSans-Bold", FONT_FILES.bold);
+    fonts.bold = "NotoSans-Bold";
+  }
+  if (existsSync(FONT_FILES.italic)) {
+    doc.registerFont("NotoSans-Italic", FONT_FILES.italic);
+    fonts.italic = "NotoSans-Italic";
+  }
+  if (existsSync(FONT_FILES.devanagari)) {
+    doc.registerFont("NotoSansDevanagari", FONT_FILES.devanagari);
+    fonts.devanagari = "NotoSansDevanagari";
+  }
+  if (existsSync(FONT_FILES.arabic)) {
+    doc.registerFont("NotoSansArabic", FONT_FILES.arabic);
+    fonts.arabic = "NotoSansArabic";
+    // NotoSansArabic includes full Urdu glyph coverage and avoids fontkit OOM crashes
+    // triggered by NotoNastaliqUrdu's massive GPOS/GSUB tables in PDFKit 0.15.x.
+    fonts.urdu = "NotoSansArabic";
+  }
+
+  return fonts;
+}
+
+/**
+ * Detects the best registered font key for a given text string or line.
+ */
+export function detectScript(text = "") {
+  const str = String(text || "");
+  if (DEVANAGARI_RE.test(str)) return "devanagari";
+  if (ARABIC_RE.test(str)) {
+    return URDU_SPECIFIC_RE.test(str) ? "urdu" : "arabic";
+  }
+  return "latin";
+}
+
+/**
+ * Splits a single line of text into contiguous script runs so mixed-script lines
+ * (e.g., English + Hindi + Urdu) render each script with its proper Unicode font.
+ */
+export function splitIntoScriptRuns(line = "") {
+  const str = String(line || "");
+  if (!str) return [];
+
+  const isLineUrdu = URDU_SPECIFIC_RE.test(str);
+  const runs = [];
+  let currentScript = null;
+  let buffer = "";
+
+  for (const ch of str) {
+    let chScript;
+    if (DEVANAGARI_RE.test(ch)) {
+      chScript = "devanagari";
+    } else if (ARABIC_RE.test(ch)) {
+      chScript = isLineUrdu ? "urdu" : "arabic";
+    } else if (/\s/.test(ch) && currentScript) {
+      // Keep spaces inside the active run so ligatures/word spacing stay natural
+      chScript = currentScript;
+    } else {
+      chScript = "latin";
+    }
+
+    if (currentScript === null) {
+      currentScript = chScript;
+      buffer = ch;
+    } else if (chScript === currentScript) {
+      buffer += ch;
+    } else {
+      runs.push({ script: currentScript, text: buffer });
+      currentScript = chScript;
+      buffer = ch;
+    }
+  }
+
+  if (buffer) {
+    runs.push({ script: currentScript || "latin", text: buffer });
+  }
+  return runs;
+}
+
+function writeUnicodeText(doc, text, fonts, { fontSize = 10.5, fillColor = "#241C15", baseStyle = "regular", align = "left", lineGap = 4.5, paragraphGap = 6 } = {}) {
+  const lines = String(text || "").split(/\r?\n/);
+  const baseFont = fonts[baseStyle] || fonts.regular;
+
+  const fontForScript = (script) => {
+    if (script === "devanagari") return fonts.devanagari;
+    if (script === "urdu") return fonts.urdu;
+    if (script === "arabic") return fonts.arabic;
+    return baseFont;
+  };
+
+  lines.forEach((line) => {
+    if (!line) {
+      doc.moveDown(0.5);
+      return;
+    }
+    const runs = splitIntoScriptRuns(line);
+    if (runs.length <= 1) {
+      const script = runs[0]?.script || "latin";
+      const isRtl = script === "urdu" || script === "arabic";
+      doc.font(fontForScript(script))
+        .fontSize(fontSize)
+        .fillColor(fillColor)
+        .text(line, {
+          align: isRtl && align === "left" ? "right" : align,
+          lineGap: script === "urdu" ? Math.max(lineGap, 8) : lineGap,
+          paragraphGap,
+        });
+      return;
+    }
+
+    runs.forEach((run, i) => {
+      const isLast = i === runs.length - 1;
+      const isRtl = run.script === "urdu" || run.script === "arabic";
+      doc.font(fontForScript(run.script))
+        .fontSize(fontSize)
+        .fillColor(fillColor)
+        .text(run.text, {
+          continued: !isLast,
+          align: i === 0 ? align : undefined,
+          lineGap: isRtl ? Math.max(lineGap, 8) : lineGap,
+          paragraphGap: isLast ? paragraphGap : 0,
+        });
+    });
+  });
+}
 
 /**
  * Normalizes and sorts entries date-wise:
@@ -256,6 +417,8 @@ export async function buildPdfBuffer({ title, entries, visitorName, sortOrder = 
     bufferPages: true,
   });
 
+  const fonts = registerPdfFonts(doc);
+
   const chunks = [];
   doc.on("data", (c) => chunks.push(c));
   const done = new Promise((resolve, reject) => {
@@ -264,11 +427,18 @@ export async function buildPdfBuffer({ title, entries, visitorName, sortOrder = 
   });
 
   // Top header banner
-  doc.font("Helvetica-Bold").fontSize(24).fillColor("#2C1E14").text("Khamosh Alfaaz", { align: "center" });
+  doc.font(fonts.bold).fontSize(24).fillColor("#2C1E14").text("Khamosh Alfaaz", { align: "center" });
   doc.moveDown(0.2);
-  doc.font("Helvetica-Oblique").fontSize(12).fillColor("#8B6F47").text(`A quiet diary of ${vName}`, { align: "center" });
+  writeUnicodeText(doc, `A quiet diary of ${vName}`, fonts, {
+    fontSize: 12,
+    fillColor: "#8B6F47",
+    baseStyle: "italic",
+    align: "center",
+    lineGap: 2,
+    paragraphGap: 0,
+  });
   doc.moveDown(0.3);
-  doc.font("Helvetica").fontSize(9).fillColor("#9E9284").text(
+  doc.font(fonts.regular).fontSize(9).fillColor("#9E9284").text(
     `${sorted.length} ${sorted.length === 1 ? "entry" : "entries"}  •  Exported on ${exportDate}  •  ${sortLabel}`,
     { align: "center" },
   );
@@ -287,28 +457,42 @@ export async function buildPdfBuffer({ title, entries, visitorName, sortOrder = 
     }
 
     // Title
-    doc.font("Helvetica-Bold").fontSize(15).fillColor("#2C1E14").text(entry.title || "Untitled Entry");
+    writeUnicodeText(doc, entry.title || "Untitled Entry", fonts, {
+      fontSize: 15,
+      fillColor: "#2C1E14",
+      baseStyle: "bold",
+      lineGap: 2,
+      paragraphGap: 0,
+    });
     doc.moveDown(0.25);
 
     // Date & Type
     const dateFormatted = formatEntryDate(entry.entryDate || entry.createdAt);
     const typeLabel = entry.type ? `  •  [${entry.type.toUpperCase()}]` : "";
-    doc.font("Helvetica").fontSize(10).fillColor("#8B6F47").text(`${dateFormatted}${typeLabel}`);
+    doc.font(fonts.regular).fontSize(10).fillColor("#8B6F47").text(`${dateFormatted}${typeLabel}`);
 
     // Tags
     if (entry.tags?.length) {
       doc.moveDown(0.2);
       const tagStr = entry.tags.map((t) => `#${t.replace(/^#/, "")}`).join("  ");
-      doc.font("Helvetica-Oblique").fontSize(9).fillColor("#6E6259").text(`Tags: ${tagStr}`);
+      writeUnicodeText(doc, `Tags: ${tagStr}`, fonts, {
+        fontSize: 9,
+        fillColor: "#6E6259",
+        baseStyle: "italic",
+        lineGap: 2,
+        paragraphGap: 0,
+      });
     }
 
     doc.moveDown(0.6);
 
-    // Body content
-    doc.font("Helvetica").fontSize(10.5).fillColor("#241C15").text(String(entry.content || ""), {
+    // Body content (script-aware Unicode rendering for Latin, Devanagari, Urdu, Arabic)
+    writeUnicodeText(doc, String(entry.content || ""), fonts, {
+      fontSize: 10.5,
+      fillColor: "#241C15",
+      baseStyle: "regular",
       lineGap: 4.5,
       paragraphGap: 6,
-      align: "left",
     });
 
     doc.moveDown(1);
@@ -330,7 +514,7 @@ export async function buildPdfBuffer({ title, entries, visitorName, sortOrder = 
     doc.switchToPage(i);
     const prevBottomMargin = doc.page.margins.bottom;
     doc.page.margins.bottom = 0;
-    doc.font("Helvetica").fontSize(8).fillColor("#9E9284").text(
+    doc.font(fonts.regular).fontSize(8).fillColor("#9E9284").text(
       `Khamosh Alfaaz  •  Page ${i + 1} of ${totalPages}`,
       doc.page.margins.left,
       doc.page.height - 30,

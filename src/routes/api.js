@@ -33,10 +33,14 @@ router.get("/entries", requireSession, asyncHandler(entryController.listEntriesH
 router.get("/entries/search", requireSession, asyncHandler(entryController.searchHandler));
 router.get("/entries/calendar", requireSession, asyncHandler(entryController.calendarHandler));
 router.get("/entries/on-this-day", requireSession, asyncHandler(entryController.onThisDayHandler));
+router.get("/entries/trash", requireSession, asyncHandler(entryController.listTrashHandler));
+router.delete("/entries/trash", requireSession, destructiveLimiter, asyncHandler(entryController.emptyTrashHandler));
 router.get("/entries/:id", requireSession, asyncHandler(entryController.getEntryHandler));
 router.post("/entries", requireSession, validate(entryCreateSchema), asyncHandler(entryController.createEntryHandler));
 router.patch("/entries/:id", requireSession, validate(entryUpdateSchema), asyncHandler(entryController.updateEntryHandler));
 router.delete("/entries/:id", requireSession, asyncHandler(entryController.deleteEntryHandler));
+router.post("/entries/:id/restore", requireSession, asyncHandler(entryController.restoreEntryHandler));
+router.delete("/entries/:id/permanent", requireSession, destructiveLimiter, asyncHandler(entryController.permanentDeleteEntryHandler));
 router.patch("/entries/:id/favorite", requireSession, validate(favoriteSchema), asyncHandler(entryController.favoriteHandler));
 router.patch("/entries/:id/pin", requireSession, validate(pinSchema), asyncHandler(entryController.pinHandler));
 

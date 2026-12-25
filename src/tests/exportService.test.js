@@ -6,6 +6,9 @@ import {
   buildMdBuffer,
   buildDocxBuffer,
   buildPdfBuffer,
+  detectScript,
+  splitIntoScriptRuns,
+  registerPdfFonts,
   writeTemp,
 } from "../services/exportService.js";
 
@@ -114,6 +117,69 @@ describe("Export Service Unit Tests", () => {
       assert.ok(buffer.length > 1000);
       // PDF files start with %PDF- (0x25 0x50 0x44 0x46)
       assert.equal(buffer.toString("utf-8", 0, 5), "%PDF-");
+    });
+
+    test("registers bundled Noto Unicode fonts for Latin, Devanagari, Urdu, and Arabic", async () => {
+      const PDFDocument = (await import("pdfkit")).default;
+      const doc = new PDFDocument();
+      const fonts = registerPdfFonts(doc);
+      assert.equal(fonts.regular, "NotoSans");
+      assert.equal(fonts.bold, "NotoSans-Bold");
+      assert.equal(fonts.italic, "NotoSans-Italic");
+      assert.equal(fonts.devanagari, "NotoSansDevanagari");
+      assert.equal(fonts.urdu, "NotoSansArabic");
+      assert.equal(fonts.arabic, "NotoSansArabic");
+      doc.end();
+    });
+
+    test("detectScript and splitIntoScriptRuns handle Hindi, Urdu, Arabic, and mixed lines", () => {
+      assert.equal(detectScript("Silent words"), "latin");
+      assert.equal(detectScript("ख़ामोश अल्फ़ाज़"), "devanagari");
+      assert.equal(detectScript("خاموش الفاظ کی کہانی"), "urdu");
+      assert.equal(detectScript("مرحبا بالعالم"), "arabic");
+
+      const runs = splitIntoScriptRuns("Poetry: ख़ामोश अल्फ़ाज़ — خاموش الفاظ کی کہانی");
+      const scripts = runs.map((r) => r.script);
+      assert.ok(scripts.includes("latin"));
+      assert.ok(scripts.includes("devanagari"));
+      assert.ok(scripts.includes("urdu"));
+    });
+
+    test("generates a valid PDF embedding Unicode fonts for Hindi, Urdu, and Arabic entries", async () => {
+      const multilingualEntries = [
+        {
+          title: "ख़ामोश अल्फ़ाज़ — Hindi Entry",
+          content: "आज का दिन बहुत शांत और सुकून भरा था। कभी-कभी ख़ामोशी सबसे गहरी बात कह जाती है।",
+          type: "diary",
+          tags: ["hindi", "शांति"],
+          entryDate: new Date("2026-04-01T10:00:00Z"),
+        },
+        {
+          title: "خاموش الفاظ — Urdu Entry",
+          content: "آج دل نے کچھ نہیں کہا، مگر خاموشی نے سب کچھ کہہ دیا۔",
+          type: "quote",
+          tags: ["urdu"],
+          entryDate: new Date("2026-04-02T10:00:00Z"),
+        },
+        {
+          title: "كلمات صامتة — Arabic Entry",
+          content: "مرحبا بالعالم، الكتابة ملاذ هادئ للأفكار.",
+          type: "thought",
+          tags: ["arabic"],
+          entryDate: new Date("2026-04-03T10:00:00Z"),
+        },
+      ];
+      const buffer = await buildPdfBuffer({
+        title: "Multilingual Diary",
+        entries: multilingualEntries,
+        visitorName: "कवि / شاعر",
+      });
+      assert.ok(Buffer.isBuffer(buffer));
+      assert.equal(buffer.toString("utf-8", 0, 5), "%PDF-");
+      const rawPdf = buffer.toString("latin1");
+      assert.ok(rawPdf.includes("NotoSans"), "PDF should embed NotoSans");
+      assert.ok(rawPdf.includes("NotoSansDevanagari"), "PDF should embed NotoSansDevanagari");
+      assert.ok(rawPdf.includes("NotoSansArabic"), "PDF should embed NotoSansArabic");
     });
   });
 

@@ -111,6 +111,8 @@ export const listQuerySchema = z.object({
   to: z.coerce.date().optional(),
   date: z.coerce.date().optional(),
   calendar: z.string().optional(),
+  fields: z.string().max(200).optional(),
+  cursor: z.string().max(256).optional(),
 });
 
 export const publicListQuerySchema = z.object({
@@ -120,6 +122,7 @@ export const publicListQuerySchema = z.object({
   type: z.string().optional(),
   search: z.string().max(200).optional(),
   tags: z.string().max(200).optional(),
+  cursor: z.string().max(256).optional(),
 });
 
 export const sttTranscribeSchema = z.object({

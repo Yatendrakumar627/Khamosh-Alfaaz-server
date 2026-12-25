@@ -44,6 +44,10 @@ const entrySchema = new mongoose.Schema(
       default: "private",
       index: true,
     },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true },
 );
@@ -58,19 +62,23 @@ entrySchema.pre("validate", function () {
 });
 
 entrySchema.index({ visitorId: 1, createdAt: -1 });
-entrySchema.index({ visitorId: 1, isFavorite: 1, createdAt: -1 });
-entrySchema.index({ visitorId: 1, isPinned: 1, createdAt: -1 });
-entrySchema.index({ visitorId: 1, entryDate: -1 });
-entrySchema.index({ visitorId: 1, entryDate: -1, _id: -1 });
-entrySchema.index({ visitorId: 1, type: 1, entryDate: -1 });
 entrySchema.index({ visitorId: 1, isFavorite: 1, entryDate: -1 });
 entrySchema.index({ visitorId: 1, isPinned: 1, entryDate: -1 });
-entrySchema.index({ visitorId: 1, type: 1 });
+entrySchema.index({ visitorId: 1, isPinned: -1, entryDate: -1 });
+entrySchema.index({ visitorId: 1, entryDate: -1, _id: -1 });
+entrySchema.index({ visitorId: 1, type: 1, entryDate: -1 });
 entrySchema.index({ visibility: 1, createdAt: -1 });
 entrySchema.index({ visibility: 1, type: 1, createdAt: -1 });
 entrySchema.index({ visibility: 1, entryDate: -1 });
 entrySchema.index({ visibility: 1, type: 1, entryDate: -1 });
-entrySchema.index({ visitorId: 1, isPinned: -1, entryDate: -1 });
+entrySchema.index({ visitorId: 1, deletedAt: 1, entryDate: -1 });
+entrySchema.index(
+  { deletedAt: 1 },
+  {
+    expireAfterSeconds: 30 * 24 * 60 * 60,
+    partialFilterExpression: { deletedAt: { $type: "date" } },
+  },
+);
 entrySchema.index({ title: "text", content: "text", tags: "text", type: "text" });
 
 export default mongoose.model("Entry", entrySchema);

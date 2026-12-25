@@ -6,7 +6,7 @@ import { invalidatePublicCache } from "./publicService.js";
 
 export async function exportBackup(visitorId) {
   const [entries, categories, visitor] = await Promise.all([
-    Entry.find({ visitorId }).lean(),
+    Entry.find({ visitorId, deletedAt: null }).lean(),
     Category.find({ visitorId }).lean(),
     Visitor.findById(visitorId).lean(),
   ]);
@@ -36,15 +36,19 @@ export async function restoreBackup(visitorId, payload, { wipeFirst = true } = {
   }
 
   const safeEntries = payload.entries.slice(0, 10000);
-  const normalizedEntries = safeEntries.map((e) => {
+  const normalizedEntries = safeEntries.map((e, idx) => {
+    const content = String(e?.content || "").trim().slice(0, 100000);
+    if (!content) {
+      throw new AppError(`Backup entry at index ${idx} is missing content`, 400);
+    }
     const rawDate = e.entryDate ? new Date(e.entryDate) : new Date();
     const validDate = isNaN(rawDate.getTime()) ? new Date() : rawDate;
     return {
       visitorId,
-      title: String(e.title || "Untitled Entry").slice(0, 200),
-      content: String(e.content || "").slice(0, 100000),
+      title: String(e.title || "Untitled Entry").trim().slice(0, 200) || "Untitled Entry",
+      content,
       type: ["diary", "thought", "quote", "idea", "note", "personal", "gratitude", "other"].includes(e.type) ? e.type : "diary",
-      tags: Array.isArray(e.tags) ? e.tags.map(String).slice(0, 20).map((t) => t.slice(0, 50)) : [],
+      tags: Array.isArray(e.tags) ? e.tags.map(String).slice(0, 20).map((t) => t.trim().slice(0, 50)).filter(Boolean) : [],
       entryDate: validDate,
       isFavorite: Boolean(e.isFavorite),
       isPinned: Boolean(e.isPinned),
@@ -65,27 +69,47 @@ export async function restoreBackup(visitorId, payload, { wipeFirst = true } = {
     }
   }
 
-  // If wiping first, ensure wipe completes completely BEFORE initiating any insertions
+  // Snapshot existing records before wiping so we can roll back if restore insertion fails
+  let prevEntries = [];
+  let prevCategories = [];
   if (wipeFirst) {
+    [prevEntries, prevCategories] = await Promise.all([
+      Entry.find({ visitorId }).lean(),
+      Category.find({ visitorId }).lean(),
+    ]);
     await Promise.all([
       Entry.deleteMany({ visitorId }),
       Category.deleteMany({ visitorId }),
     ]);
   }
 
-  const ops = [];
-  if (normalizedEntries.length) {
-    ops.push(Entry.insertMany(normalizedEntries, { ordered: false }));
-  }
-  if (normalizedCategories.length) {
-    ops.push(Category.insertMany(normalizedCategories, { ordered: false }));
-  }
-  if (payload.visitor?.name) {
-    ops.push(Visitor.updateOne({ _id: visitorId }, { $set: { name: String(payload.visitor.name).slice(0, 100), lastActiveAt: new Date() } }));
-  }
+  try {
+    const ops = [];
+    if (normalizedEntries.length) {
+      ops.push(Entry.insertMany(normalizedEntries, { ordered: false }));
+    }
+    if (normalizedCategories.length) {
+      ops.push(Category.insertMany(normalizedCategories, { ordered: false }));
+    }
+    if (payload.visitor?.name) {
+      ops.push(Visitor.updateOne({ _id: visitorId }, { $set: { name: String(payload.visitor.name).trim().slice(0, 100), lastActiveAt: new Date() } }));
+    }
 
-  if (ops.length) {
-    await Promise.all(ops);
+    if (ops.length) {
+      await Promise.all(ops);
+    }
+  } catch (err) {
+    if (wipeFirst) {
+      await Promise.allSettled([
+        Entry.deleteMany({ visitorId }),
+        Category.deleteMany({ visitorId }),
+      ]);
+      await Promise.allSettled([
+        prevEntries.length ? Entry.insertMany(prevEntries, { ordered: false }) : Promise.resolve(),
+        prevCategories.length ? Category.insertMany(prevCategories, { ordered: false }) : Promise.resolve(),
+      ]);
+    }
+    throw err;
   }
   invalidatePublicCache();
 

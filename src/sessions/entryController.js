@@ -60,8 +60,46 @@ export async function updateEntryHandler(req, res, next) {
 export async function deleteEntryHandler(req, res, next) {
   try {
     const id = validateObjectId(req.params.id);
-    await entryService.deleteEntry(req.visitor._id, id);
-    res.json({ ok: true, deleted: true });
+    const result = await entryService.deleteEntry(req.visitor._id, id);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listTrashHandler(req, res, next) {
+  try {
+    const result = await entryService.listTrash(req.visitor._id, req.query);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function restoreEntryHandler(req, res, next) {
+  try {
+    const id = validateObjectId(req.params.id);
+    const entry = await entryService.restoreEntry(req.visitor._id, id);
+    res.json({ ok: true, restored: true, entry });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function permanentDeleteEntryHandler(req, res, next) {
+  try {
+    const id = validateObjectId(req.params.id);
+    const result = await entryService.permanentlyDeleteEntry(req.visitor._id, id);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function emptyTrashHandler(req, res, next) {
+  try {
+    const result = await entryService.emptyTrash(req.visitor._id);
+    res.json({ ok: true, ...result });
   } catch (err) {
     next(err);
   }

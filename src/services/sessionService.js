@@ -102,7 +102,7 @@ export async function getStatistics(visitorId, { tzOffsetMinutes = 0 } = {}) {
   const weekCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
   const [facetResult] = await Entry.aggregate([
-    { $match: { visitorId } },
+    { $match: { visitorId, deletedAt: null } },
     {
       $addFields: {
         _effectiveDate: { $ifNull: ["$entryDate", "$createdAt"] },

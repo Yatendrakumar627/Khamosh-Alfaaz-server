@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import Entry from "../models/Entry.js";
 import { AppError } from "../utils/errors.js";
 import { invalidatePublicCache } from "./publicService.js";
+import { encodeCursor, decodeCursor, applyCursorFilter } from "../utils/cursor.js";
 
 function sanitizeSearchText(text) {
   if (typeof text !== "string") return "";
@@ -28,6 +29,10 @@ const SORT_MAP = {
   az: "title",
 };
 
+const TRASH_RETENTION_DAYS = 30;
+const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const NOT_DELETED = { deletedAt: null };
+
 export async function listEntries(visitorId, query) {
   const {
     page = 1,
@@ -41,9 +46,13 @@ export async function listEntries(visitorId, query) {
     from,
     to,
     date,
+    cursor,
   } = query;
 
-  const filter = { visitorId };
+  const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 1000);
+  const safePage = Math.max(Number(page) || 1, 1);
+
+  const filter = { visitorId, ...NOT_DELETED };
   if (type) {
     const cleanType = String(type).toLowerCase().trim();
     if (cleanType === 'diary') {
@@ -118,40 +127,99 @@ export async function listEntries(visitorId, query) {
   }
 
   const sortKey = SORT_MAP[sort] || "-createdAt";
+  const isEntryDateSort = sortKey === "-entryDate" || sortKey === "entryDate";
+  const isAscending = sortKey === "entryDate";
+  const sortSpec = isEntryDateSort
+    ? { entryDate: isAscending ? 1 : -1, _id: isAscending ? 1 : -1 }
+    : sortKey;
+
+  const cursorObj = cursor && isEntryDateSort ? decodeCursor(cursor) : null;
+  if (cursor && isEntryDateSort && !cursorObj) {
+    throw new AppError("Invalid pagination cursor", 400);
+  }
+
+  const effectiveFilter = { ...mongoQuery.getFilter() };
+  if (cursorObj) {
+    applyCursorFilter(effectiveFilter, cursorObj, isAscending);
+  }
+
+  let dataQuery = Entry.find(effectiveFilter).sort(sortSpec);
 
   if (query.fields && typeof query.fields === "string") {
+    const ALLOWED_FIELDS = new Set([
+      "_id",
+      "title",
+      "content",
+      "type",
+      "tags",
+      "entryDate",
+      "isFavorite",
+      "isPinned",
+      "visibility",
+      "createdAt",
+      "updatedAt",
+    ]);
     const allowed = query.fields
       .split(",")
       .map((f) => f.trim())
-      .filter((f) => !f.startsWith("+") && !f.startsWith("-") && f.length < 50);
+      .filter((f) => ALLOWED_FIELDS.has(f));
     if (allowed.length) {
-      mongoQuery = mongoQuery.select(allowed.join(" "));
+      dataQuery = dataQuery.select(allowed.join(" "));
     }
   }
 
-  const [total, entries] = await Promise.all([
+  // Cursor path: zero skip(), fetch limit + 1 to detect hasMore, skip redundant countDocuments
+  if (cursorObj) {
+    const rawEntries = await dataQuery.limit(safeLimit + 1).lean();
+    const hasMore = rawEntries.length > safeLimit;
+    const entries = hasMore ? rawEntries.slice(0, safeLimit) : rawEntries;
+    const nextCursor = hasMore && entries.length ? encodeCursor(entries[entries.length - 1]) : null;
+
+    return {
+      entries,
+      pagination: {
+        limit: safeLimit,
+        hasMore,
+        nextCursor,
+        cursor: cursor || null,
+      },
+    };
+  }
+
+  // First page / legacy page-number fallback: still returns nextCursor for seamless cursor scroll
+  const skip = isEntryDateSort && safePage === 1 ? 0 : (safePage - 1) * safeLimit;
+  const [total, rawEntries] = await Promise.all([
     Entry.countDocuments(mongoQuery.getFilter()),
-    mongoQuery
-      .sort(sortKey)
-      .skip((page - 1) * limit)
-      .limit(limit)
+    dataQuery
+      .skip(skip)
+      .limit(isEntryDateSort ? safeLimit + 1 : safeLimit)
       .lean(),
   ]);
+
+  const hasMore = isEntryDateSort
+    ? rawEntries.length > safeLimit
+    : safePage * safeLimit < total;
+  const entries = isEntryDateSort && hasMore ? rawEntries.slice(0, safeLimit) : rawEntries;
+  const nextCursor = isEntryDateSort && hasMore && entries.length
+    ? encodeCursor(entries[entries.length - 1])
+    : null;
 
   return {
     entries,
     pagination: {
-      page: Number(page),
-      limit: Number(limit),
+      page: safePage,
+      limit: safeLimit,
       total,
-      pages: Math.ceil(total / limit) || 1,
-      totalPages: Math.ceil(total / limit) || 1,
+      pages: Math.ceil(total / safeLimit) || 1,
+      totalPages: Math.ceil(total / safeLimit) || 1,
+      hasMore,
+      nextCursor,
     },
   };
 }
 
 export async function getEntry(visitorId, id) {
-  const entry = await Entry.findOne({ _id: id, visitorId }).lean();
+  const entry = await Entry.findOne({ _id: id, visitorId, ...NOT_DELETED }).lean();
   if (!entry) throw new AppError("Entry not found", 404);
 
   const curDate = entry.entryDate || entry.createdAt;
@@ -159,6 +227,7 @@ export async function getEntry(visitorId, id) {
   const [prev, next] = await Promise.all([
     Entry.findOne({
       visitorId,
+      ...NOT_DELETED,
       $or: [
         { entryDate: { $lt: curDate } },
         { entryDate: curDate, _id: { $lt: entry._id } },
@@ -169,6 +238,7 @@ export async function getEntry(visitorId, id) {
       .lean(),
     Entry.findOne({
       visitorId,
+      ...NOT_DELETED,
       $or: [
         { entryDate: { $gt: curDate } },
         { entryDate: curDate, _id: { $gt: entry._id } },
@@ -204,7 +274,7 @@ export async function createEntry(visitorId, data) {
 
 export async function updateEntry(visitorId, id, data) {
   const entry = await Entry.findOneAndUpdate(
-    { _id: id, visitorId },
+    { _id: id, visitorId, ...NOT_DELETED },
     { $set: data },
     { returnDocument: "after", runValidators: true },
   ).lean();
@@ -214,15 +284,83 @@ export async function updateEntry(visitorId, id, data) {
 }
 
 export async function deleteEntry(visitorId, id) {
-  const result = await Entry.deleteOne({ _id: id, visitorId });
-  if (result.deletedCount === 0) throw new AppError("Entry not found", 404);
+  const deletedAt = new Date();
+  const entry = await Entry.findOneAndUpdate(
+    { _id: id, visitorId, ...NOT_DELETED },
+    { $set: { deletedAt } },
+    { returnDocument: "after" },
+  ).lean();
+  if (!entry) throw new AppError("Entry not found", 404);
   invalidatePublicCache();
-  return { deleted: true };
+  return { deleted: true, softDeleted: true, deletedAt: entry.deletedAt };
+}
+
+export async function listTrash(visitorId, { page = 1, limit = 20 } = {}) {
+  const safePage = Math.max(Number(page) || 1, 1);
+  const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
+  const filter = { visitorId, deletedAt: { $ne: null } };
+
+  const [total, rawEntries] = await Promise.all([
+    Entry.countDocuments(filter),
+    Entry.find(filter)
+      .sort({ deletedAt: -1 })
+      .skip((safePage - 1) * safeLimit)
+      .limit(safeLimit)
+      .lean(),
+  ]);
+
+  const now = Date.now();
+  const entries = rawEntries.map((e) => {
+    const deletedMs = e.deletedAt ? new Date(e.deletedAt).getTime() : now;
+    const expiresAt = new Date(deletedMs + TRASH_RETENTION_MS);
+    const daysRemaining = Math.max(0, Math.ceil((expiresAt.getTime() - now) / (24 * 60 * 60 * 1000)));
+    return {
+      ...e,
+      expiresAt,
+      daysRemaining,
+    };
+  });
+
+  return {
+    entries,
+    retentionDays: TRASH_RETENTION_DAYS,
+    pagination: {
+      page: safePage,
+      limit: safeLimit,
+      total,
+      pages: Math.ceil(total / safeLimit) || 1,
+      totalPages: Math.ceil(total / safeLimit) || 1,
+    },
+  };
+}
+
+export async function restoreEntry(visitorId, id) {
+  const entry = await Entry.findOneAndUpdate(
+    { _id: id, visitorId, deletedAt: { $ne: null } },
+    { $set: { deletedAt: null } },
+    { returnDocument: "after" },
+  ).lean();
+  if (!entry) throw new AppError("Trashed entry not found", 404);
+  invalidatePublicCache();
+  return entry;
+}
+
+export async function permanentlyDeleteEntry(visitorId, id) {
+  const result = await Entry.deleteOne({ _id: id, visitorId, deletedAt: { $ne: null } });
+  if (result.deletedCount === 0) throw new AppError("Trashed entry not found", 404);
+  invalidatePublicCache();
+  return { deleted: true, permanent: true };
+}
+
+export async function emptyTrash(visitorId) {
+  const result = await Entry.deleteMany({ visitorId, deletedAt: { $ne: null } });
+  invalidatePublicCache();
+  return { deleted: true, deletedCount: result.deletedCount || 0 };
 }
 
 export async function toggleFavorite(visitorId, id, value) {
   const entry = await Entry.findOneAndUpdate(
-    { _id: id, visitorId },
+    { _id: id, visitorId, ...NOT_DELETED },
     { $set: { isFavorite: value } },
     { returnDocument: "after" },
   ).lean();
@@ -232,7 +370,7 @@ export async function toggleFavorite(visitorId, id, value) {
 
 export async function togglePinned(visitorId, id, value) {
   const entry = await Entry.findOneAndUpdate(
-    { _id: id, visitorId },
+    { _id: id, visitorId, ...NOT_DELETED },
     { $set: { isPinned: value } },
     { returnDocument: "after" },
   ).lean();
@@ -247,7 +385,7 @@ export async function calendarEntries(visitorId, month) {
   const [year, m] = String(month).split("-").map(Number);
   const start = new Date(year, m - 1, 1);
   const end = new Date(year, m, 0, 23, 59, 59, 999);
-  const entries = await Entry.find({ visitorId, entryDate: { $gte: start, $lte: end } })
+  const entries = await Entry.find({ visitorId, ...NOT_DELETED, entryDate: { $gte: start, $lte: end } })
     .sort({ entryDate: 1 })
     .lean();
   const byDay = {};
@@ -266,6 +404,7 @@ export async function onThisDay(visitorId, options = {}) {
 
   const memories = await Entry.find({
     visitorId,
+    ...NOT_DELETED,
     entryDate: { $type: "date" },
     $expr: {
       $and: [
@@ -282,7 +421,7 @@ export async function onThisDay(visitorId, options = {}) {
 }
 
 export async function getEntriesForExport(visitorId, payload = {}) {
-  const filter = { visitorId };
+  const filter = { visitorId, ...NOT_DELETED };
 
   let idList = [];
   if (Array.isArray(payload.entryIds)) {
